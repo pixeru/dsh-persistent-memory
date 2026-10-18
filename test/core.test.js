@@ -9,6 +9,7 @@ import { truncateIndex, indexSizeNotice, stripInvisible, neutralizeTags, splitFr
 import { scanMemoryFiles, formatManifest, buildBackfillIndex, backfillIndex } from '../lib/scan.js'
 import { acquireLock, rollbackLock, lastConsolidatedAt } from '../lib/lock.js'
 import { memoryState, envFlag } from '../lib/gates.js'
+import { withDefaults, liveValue } from '../lib/settings.js'
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'dshmem-'))
 
@@ -180,4 +181,25 @@ test('enablement gates', () => {
   assert.deepEqual(memoryState({ env: { DSH_DISABLE_PERSISTENT_MEMORY: 'false' }, config: { enabled: false } }), { on: true, reason: 'env-forced' })
   assert.deepEqual(memoryState({ paused: true, env: { DSH_DISABLE_PERSISTENT_MEMORY: '0' } }), { on: false, reason: 'paused' })
   assert.equal(envFlag('maybe'), undefined)
+})
+
+test('the enabled setting is read live, so the Settings switch applies without a restart', () => {
+  // The Loader hands a volatile field to the plugin as a stable reference read with .get().
+  let current = true
+  const config = withDefaults({ enabled: { get: () => current } })
+  assert.deepEqual(memoryState({ config, env: {} }), { on: true, reason: 'default' })
+  current = false
+  assert.equal(config.enabled, false)
+  assert.deepEqual(memoryState({ config, env: {} }), { on: false, reason: 'config-off' })
+  assert.deepEqual(memoryState({ config, env: { DSH_DISABLE_PERSISTENT_MEMORY: '0' } }), { on: true, reason: 'env-forced' })
+  current = true
+  assert.deepEqual(memoryState({ config, env: {} }), { on: true, reason: 'default' })
+
+  assert.equal(withDefaults({}).enabled, true, 'on by default')
+  assert.equal(withDefaults({ enabled: { get: () => undefined } }).enabled, true)
+  assert.equal(withDefaults({ enabled: false }).enabled, false, 'plain values work too')
+  assert.equal(liveValue(5), 5)
+  const defaults = withDefaults(undefined)
+  assert.equal(defaults.extraction.enabled, true)
+  assert.equal(defaults.consolidation.enabled, true)
 })

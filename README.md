@@ -10,6 +10,7 @@ The agent remembers what matters across conversations with nothing for you to do
 An index of the notes is loaded into every new conversation, so each session starts already knowing what earlier ones learned.
 
 - **Automatic by default.** The agent saves memories on its own initiative. After each turn, background extraction saves what the agent didn't. Background consolidation merges, corrects and prunes the folder. You never have to say "remember this", though you can.
+- **An on/off switch.** **Settings → General → Auto memory** turns memory on or off for every session, right away, with no restart. `/memory on` and `/memory off` do the same from the chat.
 - **Per-project memory folder.** Notes live under the DeepSeek Harness home. Git worktrees and sub-folders of one repository share one folder.
 - **Index in every session.** `MEMORY.md` is loaded at session start, bounded to 200 lines and 25,000 characters.
 - **Memory tools.** `memory_list`, `memory_read`, `memory_write`, `memory_edit` and `memory_delete`, confined to the memory folder.
@@ -18,6 +19,34 @@ An index of the notes is loaded into every new conversation, so each session sta
 - **A `/memory` command** for status, listing, pausing and running maintenance on demand.
 
 ## How it works
+
+### Turning auto memory on and off
+
+Open **Settings → General** and use the **Auto memory** switch. It sits with DeepSeek Harness's own preferences, next to "Upload Session Log". `/memory off` and `/memory on` change the same setting from the chat, and the switch shows the result.
+
+The change applies to every session at its next step; nothing restarts. While auto memory is off:
+- the agent gets no memory instructions;
+- `MEMORY.md` is not loaded;
+- the memory tools are not offered;
+- nothing is extracted or consolidated.
+
+Your memory files stay where they are, and turning memory back on picks up where it left off. In a session that was already running, DeepSeek Harness adds the memory instructions as a system message and offers the memory tools again.
+
+The setting is saved in the active profile's `cordis.patch.yml`, for the desktop app `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`:
+
+```yaml
+- id: persistent-memory
+  name: dsh-persistent-memory
+  config:
+    enabled: false
+```
+
+Other ways to turn memory off:
+- `/memory pause` turns it off for the current session only.
+- `DSH_DISABLE_PERSISTENT_MEMORY=1` turns it off for one launch.
+- `DSH_DISABLE_PERSISTENT_MEMORY=0` keeps it on whatever the switch says.
+
+When more than one applies, the first in this order wins: a session pause, then the environment variable, then the switch.
 
 ### The memory folder
 
@@ -128,7 +157,8 @@ With `mode: recall`, the index is not loaded. Instead, for each message you send
 
 | Command | What it does |
 |---|---|
-| `/memory` or `/memory status` | Whether memory is on, the folder, index size against its limits, the file count, background settings, and the log location |
+| `/memory` or `/memory status` | Whether memory is on (and what turned it off), the folder, index size against its limits, the file count, background settings, and the log location |
+| `/memory on`, `/memory off` | Turn auto memory on or off for every session, like the Settings switch |
 | `/memory list` | The index status and the newest notes |
 | `/memory path` | The memory folder |
 | `/memory pause`, `/memory resume` | Turn memory off and on for this session only |
@@ -150,11 +180,11 @@ The plugin is a DeepSeek Harness bundle. Install it from this folder:
   & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "link:E:\PC\Desktop\dsh-persistent-memory"
   ```
 
-With `link:`, the profile uses this folder directly. After changing the code, restart the app, or turn the plugin off and on in **Plugins**. To uninstall, remove it from **Plugins**; your memory files stay where they are.
+Once installed, the **Auto memory** switch appears in **Settings → General**. With `link:`, the profile uses this folder directly. After changing the code, restart the app, or turn the plugin off and on in **Plugins**. To uninstall, remove it from **Plugins**; your memory files stay where they are.
 
 ## Configure
 
-Everything works out of the box. To change something, override it in your profile's `cordis.patch.yml` (for the desktop app, `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`). Settings you leave out keep their defaults. For example, to extract only every third turn and use the longer instructions:
+Everything works out of the box, and auto memory itself is switched in **Settings → General**. To change anything else, override it in your profile's `cordis.patch.yml` (for the desktop app, `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`). Settings you leave out keep their defaults, and the Settings switch keeps the fields you set by hand. For example, to extract only every third turn and use the longer instructions:
 
 ```yaml
 - id: persistent-memory
@@ -170,7 +200,7 @@ Everything works out of the box. To change something, override it in your profil
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | Turns memory on or off for every session |
+| `enabled` | `true` | Auto memory on or off for every session. A live setting, changed without a restart by the Settings switch and `/memory on`/`off` |
 | `memoryDirectory` | — | Use this folder instead of the per-project default (`~/` allowed) |
 | `promptStyle` | `compact` | Short or long memory instructions |
 | `mode` | `index` | `index`: load `MEMORY.md` into every session. `recall`: select relevant notes per message instead |
@@ -187,7 +217,7 @@ Everything works out of the box. To change something, override it in your profil
 | `consolidation.maxTurns` | `50` | Step limit for the consolidation agent |
 
 **Environment variables:**
-- `DSH_DISABLE_PERSISTENT_MEMORY=1` turns memory off for one launch; `=0` forces it on, overriding the setting.
+- `DSH_DISABLE_PERSISTENT_MEMORY=1` turns memory off for one launch; `=0` forces it on, overriding the Settings switch.
 - `DSH_PERSISTENT_MEMORY_DIR` sets the exact memory folder.
 - `DSH_PERSISTENT_MEMORY_BASE_DIR` replaces the DeepSeek Harness home as the base for per-project folders.
 - `DSH_PERSISTENT_MEMORY_STDERR=1` also prints the plugin log to stderr.
@@ -212,7 +242,7 @@ The end-to-end tests install the plugin into a throwaway DeepSeek Harness home a
 
 ## Limits
 
-- **No memory panel.** The desktop app shows no memory UI of its own. Use `/memory` and the files themselves.
+- **No memory browser.** Besides the Auto memory switch, the app has no memory UI. To see what is saved, use `/memory list` or open the files.
 - **Extraction sees an excerpt.** The extraction agent works from an excerpt of the last 40 messages (up to 40,000 characters), not the full conversation.
 - **Recall costs a request.** Recall selection uses one extra model request per message.
 - **Consolidation's session count.** Sessions are counted from the DeepSeek Harness session folder of the session's original project directory.
