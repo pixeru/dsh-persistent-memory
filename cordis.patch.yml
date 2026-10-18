@@ -1,0 +1,22 @@
+# DSH Persistent Memory — bundle layer.
+# Inserts the plugin row with everything automatic: the agent saves memories on its
+# own, a background agent extracts what it missed after each turn, and the folder is
+# consolidated periodically. Override any field from your profile's cordis.patch.yml:
+#   - id: persistent-memory
+#     config: { ... }        # replaces the whole config block
+- insert:
+    - id: persistent-memory
+      name: dsh-persistent-memory
+      config:
+        enabled: true
+        promptStyle: compact
+        mode: index
+        extraction:
+          enabled: true
+          everyNTurns: 1
+          maxTurns: 5
+        consolidation:
+          enabled: true
+          minHours: 24
+          minSessions: 5
+          maxTurns: 50
