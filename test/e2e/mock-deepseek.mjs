@@ -105,6 +105,11 @@ function decide(body) {
       stop: 'tool_use',
     }
   }
+  // SPAWN: <task> — start a subagent with that one-line task.
+  const spawn = /^SPAWN: ([^\n]+)/.exec(userText)
+  if (spawn && tools.has('subagent')) {
+    return { blocks: [{ type: 'tool_use', name: 'subagent', input: { description: 'memory index check', prompt: spawn[1].trim() } }], stop: 'tool_use' }
+  }
   const remember = /^REMEMBER: ([a-z0-9-]+) \| ([^|]+) \| (.+)/.exec(userText)
   if (remember && tools.has('memory_write')) {
     const [, slug, description, body] = remember

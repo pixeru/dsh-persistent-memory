@@ -1,6 +1,6 @@
 {
   "name": "dsh-persistent-memory",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Persistent, file-based memory for DeepSeek Harness agents: a per-project memory folder, an index loaded into every conversation, and optional recall, background extraction and consolidation.",
   "type": "module",
   "main": "lib/index.js",

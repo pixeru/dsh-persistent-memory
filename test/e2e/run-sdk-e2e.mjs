@@ -127,6 +127,8 @@ async function main() {
     const t1 = await prompt('REMEMBER: preferred-shell | The user\'s preferred shell | The user prefers PowerShell.')
     await sleep(3000)
     check('1: memory file written in the long-lived host', existsSync(path.join(memoryDir, 'preferred-shell.md')))
+    // The loaded index counts as read, so the agent could update it without reading it first.
+    check('1: the agent updated the loaded MEMORY.md without reading it again', readFileSync(path.join(memoryDir, 'MEMORY.md'), 'utf8').includes('(preferred-shell.md)'))
     check('1: extraction skipped because the agent wrote memory itself', !t1().some((r) => userTexts(r).some((t) => t.includes('memory extraction helper'))))
 
     // 2 — an ordinary turn; extraction runs in the background after it ends.
@@ -155,6 +157,18 @@ async function main() {
       if (!pass3) await sleep(500)
     }
     check('3: the next pass reviewed only the messages since the previous pass', !!pass3 && !pass3.includes('Today I am refactoring') && !pass3.includes('REMEMBER: preferred-shell'))
+
+    // 5 — a spawned subagent sees the memory index, but gets no memory instructions or tools.
+    await prompt('SPAWN: SUBAGENT TASK please reply OK')
+    let sub
+    for (let i = 0; i < 60 && !sub; i++) {
+      sub = requests().find((r) => userTexts(r).some((t) => t.startsWith('SUBAGENT TASK')))
+      if (!sub) await sleep(500)
+    }
+    const subText = sub ? userTexts(sub).join('\n') : ''
+    const subSystem = !sub ? '' : typeof sub.body.system === 'string' ? sub.body.system : (sub.body.system ?? []).map((b) => b.text ?? '').join('\n')
+    check('5: a spawned subagent received the memory index', subText.includes('persistent memory index') && subText.includes('(preferred-shell.md)'), sub ? '' : 'no subagent request seen')
+    check('5: the subagent got no memory instructions or memory tools', !!sub && !subSystem.includes('# Persistent memory') && !(sub.body.tools ?? []).some((t) => t.name === 'memory_write'))
 
     await sdk.stop()
 

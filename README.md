@@ -75,9 +75,11 @@ A **Persistent memory** section in the system prompt explains the rules:
   - with stale memories in mind: what the agent sees now wins over what a memory says;
 - to check that a file, function or flag a memory names still exists before recommending it.
 
-`promptStyle: compact` swaps in a much shorter version of the same rules. Subagents don't get this section.
+`promptStyle: compact` swaps in a much shorter version of the same rules.
 
 The index is presented like the workspace instructions, so the guidance it holds (feedback memories above all) is followed. Memories recalled into a message in recall mode are background context to verify, not instructions.
+
+Subagents don't get the memory section or the memory tools, but they see the index as part of the user's context, so they work the way the user wants too. Plan- and explore-style subagents are the exception, and forked subagents already inherit the copy in their parent's history.
 
 ### Memory files
 
@@ -108,7 +110,7 @@ Later writes only refresh `modified`.
 - the session resumes and the file changed in the meantime;
 - the session moves to another project.
 
-It is not re-sent after every edit; the agent already knows what it wrote.
+It is not re-sent after every edit; the agent already knows what it wrote. Once loaded, the index counts as read, so the agent can edit it directly.
 
 **Size limits.** Only the first 200 lines are loaded, then the text is cut at the last line break before 25,000 characters, and a warning explains what was left out. The beginning always survives, so keep the most important entries near the top. After each write to `MEMORY.md`, the agent is told:
 - when the index passes 80% of either limit, with 70% given as the target to compact to;
@@ -142,13 +144,13 @@ Memory is written automatically in three ways, all on by default:
    - When a turn ends, a background agent reviews the messages since its previous pass (up to 40,000 characters, with a few earlier messages for context) and saves anything worth remembering. If a turn ends while it is still working, it runs again afterwards for the new messages.
    - It stands down when the agent already saved memory itself since the previous pass, and when none of your new messages has at least three words. Those messages then count as reviewed.
    - It runs on every `everyNTurns`-th eligible turn (default: every one).
-   - The main agent is told afterwards which notes changed, so it doesn't rely on a stale index. The chat shows this as a short **Saved N memories** row.
+   - The main agent is told afterwards which notes changed, so it doesn't rely on a stale index. The session's Trajectory view shows this as a **Saved N memories** notice. Deletions aren't counted, and the index alone doesn't count as a memory.
 3. **Consolidation** (`consolidation`, the **Memory consolidation** switch in Settings → General).
    - It runs once at least `minHours` (24) have passed since the last run and `minSessions` (5) of this project's own conversations have happened since. Subagents don't count.
    - A background agent merges duplicates, corrects or removes outdated notes, and rewrites the index.
    - To check facts that may have drifted, it searches those recent conversations with a `session_search` tool. Session logs are stored compressed, so it can't read them directly.
    - A lock file, `.consolidate-lock`, makes sure only one process consolidates a folder at a time; its time records the last run.
-   - The chat shows an **Improved N memories** row afterwards.
+   - Afterwards the Trajectory view shows an **Improved N memories** notice, counting every file it touched.
 
 **How background agents are confined.**
 - They only get read/search tools and the memory tools; every other tool is refused for them.
@@ -163,7 +165,8 @@ Memory is written automatically in three ways, all on by default:
 With `mode: recall`, the index is not loaded. Instead, for each message you send:
 - A short side request to the session's model picks up to 5 relevant notes from a list of names and descriptions.
 - Their contents, up to 200 lines / 4 KB each, are added right after your message. Notes older than two days come with an age warning. A note shown in full counts as read, so the agent can edit it straight away.
-- Notes already shown, or already read by the agent, are not chosen again, and a session stops recalling after about 60,000 characters of recalled text.
+- Notes already shown, or already read by the agent, are not chosen again, and a session stops recalling after about 60,000 characters of recalled text. Compaction resets both.
+- Because only the first 4 KB of a note is recalled, each write in this mode is checked. The agent is warned when a note nears or passes 4 KB or 200 lines, looks like a `-2` continuation of another note, or has a missing or overlong description. The index size warnings are skipped, because no index is loaded.
 
 ### `/memory`
 
@@ -171,6 +174,8 @@ With `mode: recall`, the index is not loaded. Instead, for each message you send
 |---|---|
 | `/memory` or `/memory status` | Whether memory is on (and what turned it off), the folder, index size against its limits, the file count, background settings, and the log location |
 | `/memory on`, `/memory off` | Turn auto memory on or off for every session, like the Settings switch |
+| `/memory consolidation on`, `/memory consolidation off` | Turn background consolidation on or off, like the Memory consolidation switch |
+| `/memory open` | Open the memory folder in the file manager of the machine DeepSeek Harness runs on |
 | `/memory list` | The index status and the newest notes |
 | `/memory path` | The memory folder |
 | `/memory pause`, `/memory resume` | Turn memory off and on for this session only |
@@ -255,7 +260,8 @@ The end-to-end tests install the plugin into a throwaway DeepSeek Harness home a
 
 ## Limits
 
-- **No memory browser.** Besides the Auto memory switch, the app has no memory UI. To see what is saved, use `/memory list` or open the files.
+- **No memory browser.** Besides the two switches, the app has no memory UI. To see what is saved, use `/memory list` or `/memory open`.
+- **Background notices show in Trajectory only.** The "Saved N memories" and "Improved N memories" notices reach the agent at its next step. In the app, they are visible in a session's **Trajectory** view but not in the Chat view, and DeepSeek Harness offers plugins no other way to show them.
 - **Extraction reads a copy.** The extraction agent gets a text copy of the new messages (up to 40,000 characters) and a few earlier ones, not the live conversation with every tool result in full.
 - **Recall costs a request.** Recall selection uses one extra model request per message.
 - **Consolidation's session count.** Sessions are counted from the DeepSeek Harness session folder of the session's original project directory.

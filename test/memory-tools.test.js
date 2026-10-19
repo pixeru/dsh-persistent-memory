@@ -52,6 +52,35 @@ test('index writes report the size against the load limit', async () => {
   assert.match(over.text, /Error: this write left the memory index at MEMORY\.md at 233 lines/)
 })
 
+test('notes after a write follow the mode: index size when the index is loaded, file checks in recall mode', async () => {
+  const fm = (description) => `---\nname: x\n${description === undefined ? '' : `description: ${description}\n`}metadata:\n  type: user\n---\n\n`
+  // Recall mode: no index notes, but size, continuation and description checks.
+  const dir = fresh()
+  const recall = createMemoryOperations({ indexNotices: () => false, fileNotices: () => true })
+  const session = {}
+  const index = await recall.write({ memoryDir: dir, session, filePath: 'MEMORY.md', content: '- [a](a.md) — x\n'.repeat(233) })
+  assert.doesNotMatch(index.text, /load limit/)
+  const big = await recall.write({ memoryDir: dir, session, filePath: 'big.md', content: `${fm('A big file')}${'z'.repeat(5000)}\n` })
+  assert.match(big.text, /Error: this write left the memory file at big\.md at [\d.]+KB, over its 4KB recall limit.*under 2\.8KB now/s)
+  const near = await recall.write({ memoryDir: dir, session, filePath: 'near.md', content: `${fm('Nearly full')}${'z'.repeat(3300)}\n` })
+  assert.match(near.text, /approaching its 4KB recall limit/)
+  await recall.write({ memoryDir: dir, session, filePath: 'deploy.md', content: `${fm('How we deploy')}Steps.\n` })
+  const part = await recall.write({ memoryDir: dir, session, filePath: 'deploy-2.md', content: `${fm('More on deploying')}More steps.\n` })
+  assert.match(part.text, /`deploy-2\.md` looks like a continuation of `deploy\.md`/)
+  const nodesc = await recall.write({ memoryDir: dir, session, filePath: 'nodesc.md', content: `${fm()}Fact.\n` })
+  assert.match(nodesc.text, /has no frontmatter `description`/)
+  const longdesc = await recall.write({ memoryDir: dir, session, filePath: 'long.md', content: `${fm('d'.repeat(320))}Fact.\n` })
+  assert.match(longdesc.text, /`description` is 320 characters/)
+  const edit = await recall.edit({ memoryDir: dir, session, filePath: 'nodesc.md', oldString: 'Fact.', newString: 'Fact two.' })
+  assert.doesNotMatch(edit.text, /description/, 'description checks run on full writes only')
+
+  // Index mode: index notes, no file checks.
+  const dir2 = fresh()
+  const indexed = createMemoryOperations()
+  const quiet = await indexed.write({ memoryDir: dir2, session, filePath: 'big.md', content: `${fm('A big file')}${'z'.repeat(5000)}\n` })
+  assert.doesNotMatch(quiet.text, /recall limit/)
+})
+
 test('a memory file two or more days old says how old it is when read', async () => {
   const dir = fresh()
   const ops = createMemoryOperations()
