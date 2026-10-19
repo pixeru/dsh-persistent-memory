@@ -4,7 +4,8 @@
 # extracts what it missed after each turn, and the folder is consolidated periodically.
 #
 # Auto memory on/off: Settings → General → Auto memory, or /memory on|off. Both save
-# `enabled` into your profile's cordis.patch.yml and apply it without a restart.
+# `enabled` into your profile's cordis.patch.yml and apply it without a restart. The
+# Memory consolidation switch below it does the same for `consolidation.enabled`.
 #
 # Other settings go in a row in your profile's cordis.patch.yml. Its config block
 # replaces this row's config as a whole; fields you leave out keep their defaults:
@@ -14,7 +15,7 @@
 #       promptStyle: compact     # compact | classic
 #       mode: index              # index | recall
 #       extraction: { enabled: true, everyNTurns: 1, maxTurns: 5 }
-#       consolidation: { enabled: true, minHours: 24, minSessions: 5, maxTurns: 50 }
+#       consolidation: { enabled: true, minHours: 24, minSessions: 5, maxTurns: 50 }   # enabled: the Memory consolidation switch
 - insert:
     - id: persistent-memory
       name: dsh-persistent-memory

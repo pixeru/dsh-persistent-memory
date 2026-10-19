@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, existsSync, writeFileSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createMemoryOperations, MemoryToolError } from '../lib/memory-tools.js'
@@ -47,9 +47,25 @@ test('index writes report the size against the load limit', async () => {
   const ops = createMemoryOperations()
   const session = {}
   const r = await ops.write({ memoryDir: dir, session, filePath: 'MEMORY.md', content: '- [a](a.md) — x\n'.repeat(170) })
-  assert.match(r.text, /85% of its 200-line load limit/)
+  assert.match(r.text, /approaching its 200-line load limit/)
   const over = await ops.write({ memoryDir: dir, session, filePath: 'MEMORY.md', content: '- [a](a.md) — x\n'.repeat(233) })
-  assert.match(over.text, /Error: after this write the memory index/)
+  assert.match(over.text, /Error: this write left the memory index at MEMORY\.md at 233 lines/)
+})
+
+test('a memory file two or more days old says how old it is when read', async () => {
+  const dir = fresh()
+  const ops = createMemoryOperations()
+  const session = {}
+  writeFileSync(path.join(dir, 'old.md'), '---\nname: old\ndescription: x\nmetadata:\n  type: user\n---\n\nOld fact.\n')
+  writeFileSync(path.join(dir, 'new.md'), '---\nname: new\ndescription: x\nmetadata:\n  type: user\n---\n\nNew fact.\n')
+  const threeDaysAgo = new Date(Date.now() - 3 * 86400000 - 60000)
+  utimesSync(path.join(dir, 'old.md'), threeDaysAgo, threeDaysAgo)
+  const old = await ops.read({ memoryDir: dir, session, filePath: 'old.md' })
+  assert.match(old.content, /^<system-reminder>This memory is 3 days old\. Memories are snapshots[^\n]*<\/system-reminder>\n---\nname: old/)
+  const recent = await ops.read({ memoryDir: dir, session, filePath: 'new.md' })
+  assert.match(recent.content, /^---\nname: new/, 'no note under two days')
+  assert.equal(ops.hasRead(session, path.join(dir, 'old.md')), true)
+  assert.equal(ops.hasRead(session, path.join(dir, 'missing.md')), false)
 })
 
 test('paths are confined to .md files inside the memory folder', async () => {

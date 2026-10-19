@@ -10,7 +10,7 @@ The agent remembers what matters across conversations with nothing for you to do
 An index of the notes is loaded into every new conversation, so each session starts already knowing what earlier ones learned.
 
 - **Automatic by default.** The agent saves memories on its own initiative. After each turn, background extraction saves what the agent didn't. Background consolidation merges, corrects and prunes the folder. You never have to say "remember this", though you can.
-- **An on/off switch.** **Settings → General → Auto memory** turns memory on or off for every session, right away, with no restart. `/memory on` and `/memory off` do the same from the chat.
+- **On/off switches.** **Settings → General → Auto memory** turns memory on or off for every session, right away, with no restart. `/memory on` and `/memory off` do the same from the chat. **Memory consolidation**, just below it, controls the periodic background tidy-up.
 - **Per-project memory folder.** Notes live under the DeepSeek Harness home. Git worktrees and sub-folders of one repository share one folder.
 - **Index in every session.** `MEMORY.md` is loaded at session start, bounded to 200 lines and 25,000 characters.
 - **Memory tools.** `memory_list`, `memory_read`, `memory_write`, `memory_edit` and `memory_delete`, confined to the memory folder.
@@ -23,6 +23,8 @@ An index of the notes is loaded into every new conversation, so each session sta
 ### Turning auto memory on and off
 
 Open **Settings → General** and use the **Auto memory** switch. It sits with DeepSeek Harness's own preferences, next to "Upload Session Log". `/memory off` and `/memory on` change the same setting from the chat, and the switch shows the result.
+
+The **Memory consolidation** switch below it turns the periodic background tidy-up on or off (see [Automatic saving](#automatic-saving)). It is greyed out while auto memory is off, because nothing is consolidated then.
 
 The change applies to every session at its next step; nothing restarts. While auto memory is off:
 - the agent gets no memory instructions;
@@ -60,16 +62,22 @@ The folder name is the repository's root path (or the working folder outside a r
 
 ### What the agent is told
 
-A **Memory** section in the system prompt explains the rules:
+A **Persistent memory** section in the system prompt explains the rules:
 
-- where the folder is;
-- one fact per file;
-- the frontmatter format;
-- the four memory types;
-- keeping the index up to date;
-- what not to save: anything the repository already records, secrets, and details only the current conversation needs.
+- where the folder is, and that it should be built up over time without being asked;
+- one fact per file, with frontmatter;
+- the four memory types, each with when to save it, how to use it and worked examples. Feedback covers confirmed approaches as well as corrections, with the reason;
+- what not to save: code structure, version-control history, fix recipes, anything in AGENTS.md, short-lived task details and secrets. This holds even when the user asks; the agent saves what was non-obvious instead;
+- the two-step save: the file, then a one-line pointer in `MEMORY.md`;
+- when to consult memory:
+  - always when the user asks to check or recall something;
+  - never when the user says to ignore it;
+  - with stale memories in mind: what the agent sees now wins over what a memory says;
+- to check that a file, function or flag a memory names still exists before recommending it.
 
-It also tells the agent that recalled memories are background context to verify before relying on them, not instructions. Subagents don't get this section.
+`promptStyle: compact` swaps in a much shorter version of the same rules. Subagents don't get this section.
+
+The index is presented like the workspace instructions, so the guidance it holds (feedback memories above all) is followed. Memories recalled into a message in recall mode are background context to verify, not instructions.
 
 ### Memory files
 
@@ -131,27 +139,31 @@ Memory is written automatically in three ways, all on by default:
 
 1. **The agent saves as it works.** Its instructions tell it to save anything durable on its own initiative, without being asked.
 2. **Background extraction after each turn** (`extraction`).
-   - When a turn ends, a background agent reviews the recent conversation (the last 40 messages, up to 40,000 characters) and saves anything worth remembering.
-   - It stands down when the agent already saved memory during that turn, and when you wrote fewer than three words.
+   - When a turn ends, a background agent reviews the messages since its previous pass (up to 40,000 characters, with a few earlier messages for context) and saves anything worth remembering. If a turn ends while it is still working, it runs again afterwards for the new messages.
+   - It stands down when the agent already saved memory itself since the previous pass, and when none of your new messages has at least three words. Those messages then count as reviewed.
    - It runs on every `everyNTurns`-th eligible turn (default: every one).
-   - The main agent is told afterwards which notes changed, so it doesn't rely on a stale index.
-3. **Consolidation** (`consolidation`).
-   - It runs once at least `minHours` (24) have passed since the last run and `minSessions` (5) other sessions have happened in this project.
+   - The main agent is told afterwards which notes changed, so it doesn't rely on a stale index. The chat shows this as a short **Saved N memories** row.
+3. **Consolidation** (`consolidation`, the **Memory consolidation** switch in Settings → General).
+   - It runs once at least `minHours` (24) have passed since the last run and `minSessions` (5) of this project's own conversations have happened since. Subagents don't count.
    - A background agent merges duplicates, corrects or removes outdated notes, and rewrites the index.
+   - To check facts that may have drifted, it searches those recent conversations with a `session_search` tool. Session logs are stored compressed, so it can't read them directly.
    - A lock file, `.consolidate-lock`, makes sure only one process consolidates a folder at a time; its time records the last run.
+   - The chat shows an **Improved N memories** row afterwards.
 
 **How background agents are confined.**
 - They only get read/search tools and the memory tools; every other tool is refused for them.
 - They don't appear in the sidebar.
 - They use the session's own model, so each extraction is one short background conversation with that model.
+- What they save is stamped with the conversation they worked for, not with their own session.
+- They keep no transcript: when one finishes, its own session log is removed. Set `DSH_PERSISTENT_MEMORY_KEEP_BACKGROUND_SESSIONS=1` to keep them for debugging. Logs left behind by version 0.1.0 are removed automatically a little after startup, once their memories have been re-stamped with the right conversation.
 - In one-shot headless runs (`dsh --profile headless "…"`) they run before the turn closes, because the process exits right after it. In the desktop app they run in the background without delaying you.
 
 ### Optional recall mode
 
 With `mode: recall`, the index is not loaded. Instead, for each message you send:
 - A short side request to the session's model picks up to 5 relevant notes from a list of names and descriptions.
-- Their contents, up to 200 lines / 4 KB each, are added right after your message. Notes older than two days come with an age warning.
-- Notes already shown are not repeated, and a session stops recalling after about 60,000 characters of recalled text.
+- Their contents, up to 200 lines / 4 KB each, are added right after your message. Notes older than two days come with an age warning. A note shown in full counts as read, so the agent can edit it straight away.
+- Notes already shown, or already read by the agent, are not chosen again, and a session stops recalling after about 60,000 characters of recalled text.
 
 ### `/memory`
 
@@ -202,7 +214,7 @@ Everything works out of the box, and auto memory itself is switched in **Setting
 |---|---|---|
 | `enabled` | `true` | Auto memory on or off for every session. A live setting, changed without a restart by the Settings switch and `/memory on`/`off` |
 | `memoryDirectory` | — | Use this folder instead of the per-project default (`~/` allowed) |
-| `promptStyle` | `compact` | Short or long memory instructions |
+| `promptStyle` | `classic` | `classic`: the full memory instructions with worked examples. `compact`: a short version |
 | `mode` | `index` | `index`: load `MEMORY.md` into every session. `recall`: select relevant notes per message instead |
 | `recall.provider`, `recall.model` | session's own | Model for recall selection |
 | `recall.maxMemories` | `5` | Notes recalled per message |
@@ -211,7 +223,7 @@ Everything works out of the box, and auto memory itself is switched in **Setting
 | `extraction.enabled` | `true` | Automatic background extraction after turns |
 | `extraction.everyNTurns` | `1` | Run on every Nth eligible turn |
 | `extraction.maxTurns` | `5` | Step limit for the extraction agent |
-| `consolidation.enabled` | `true` | Automatic periodic consolidation |
+| `consolidation.enabled` | `true` | Automatic periodic consolidation. A live setting, changed without a restart by the Memory consolidation switch |
 | `consolidation.minHours` | `24` | Hours since the last consolidation |
 | `consolidation.minSessions` | `5` | Other sessions in this project since the last consolidation |
 | `consolidation.maxTurns` | `50` | Step limit for the consolidation agent |
@@ -221,6 +233,7 @@ Everything works out of the box, and auto memory itself is switched in **Setting
 - `DSH_PERSISTENT_MEMORY_DIR` sets the exact memory folder.
 - `DSH_PERSISTENT_MEMORY_BASE_DIR` replaces the DeepSeek Harness home as the base for per-project folders.
 - `DSH_PERSISTENT_MEMORY_STDERR=1` also prints the plugin log to stderr.
+- `DSH_PERSISTENT_MEMORY_KEEP_BACKGROUND_SESSIONS=1` keeps the session logs of background extraction and consolidation agents instead of removing them when they finish.
 
 ## Files
 
@@ -243,7 +256,7 @@ The end-to-end tests install the plugin into a throwaway DeepSeek Harness home a
 ## Limits
 
 - **No memory browser.** Besides the Auto memory switch, the app has no memory UI. To see what is saved, use `/memory list` or open the files.
-- **Extraction sees an excerpt.** The extraction agent works from an excerpt of the last 40 messages (up to 40,000 characters), not the full conversation.
+- **Extraction reads a copy.** The extraction agent gets a text copy of the new messages (up to 40,000 characters) and a few earlier ones, not the live conversation with every tool result in full.
 - **Recall costs a request.** Recall selection uses one extra model request per message.
 - **Consolidation's session count.** Sessions are counted from the DeepSeek Harness session folder of the session's original project directory.
 - **Quitting cuts work short.** Quitting the app while background work runs cancels it; it runs again after a later turn.

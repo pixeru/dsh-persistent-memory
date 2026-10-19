@@ -127,7 +127,7 @@ async function main() {
     const t1 = await prompt('REMEMBER: preferred-shell | The user\'s preferred shell | The user prefers PowerShell.')
     await sleep(3000)
     check('1: memory file written in the long-lived host', existsSync(path.join(memoryDir, 'preferred-shell.md')))
-    check('1: extraction skipped because the agent wrote memory itself', !t1().some((r) => userTexts(r).some((t) => t.includes('background memory-extraction helper'))))
+    check('1: extraction skipped because the agent wrote memory itself', !t1().some((r) => userTexts(r).some((t) => t.includes('memory extraction helper'))))
 
     // 2 — an ordinary turn; extraction runs in the background after it ends.
     await prompt('Today I am refactoring the inventory module and want short answers.')
@@ -135,11 +135,26 @@ async function main() {
     for (let i = 0; i < 60 && !extracted; i++) { extracted = existsSync(path.join(memoryDir, 'extracted-note.md')); if (!extracted) await sleep(500) }
     check('2: with default settings, a memory was saved automatically after the turn (non-blocking)', extracted)
 
+    // Each extraction pass reviews only the messages since the previous pass (a cursor):
+    // turn 1 counts as reviewed because the agent saved memory itself.
+    const reviewOf = (r) => {
+      const brief = userTexts(r).find((t) => t.includes('memory extraction helper'))
+      return brief === undefined ? undefined : (brief.split('messages to review (oldest first)')[1] ?? '')
+    }
+    const pass2 = requests().map(reviewOf).find((rv) => rv?.includes('Today I am refactoring'))
+    check('2: the pass reviewed the new turn but not the turn the agent already saved from', !!pass2 && !pass2.includes('REMEMBER: preferred-shell'))
+
     // 3 — the next turn carries the notice that background work changed memory.
     const t3 = await prompt('Any update on that?')
-    const t3main = t3().filter((r) => (r.body.tools ?? []).some((t) => t.name === 'memory_write') && !userTexts(r).some((t) => t.includes('background memory-extraction helper')))
-    const notice = t3main.some((r) => userTexts(r).some((t) => t.includes('Background memory extraction updated the memory folder') && t.includes('extracted-note.md')))
+    const t3main = t3().filter((r) => (r.body.tools ?? []).some((t) => t.name === 'memory_write') && !userTexts(r).some((t) => t.includes('memory extraction helper')))
+    const notice = t3main.some((r) => userTexts(r).some((t) => t.includes('Background memory extraction updated your memory folder') && t.includes('extracted-note.md')))
     check('3: the main agent was told that background extraction changed its memory', notice)
+    let pass3
+    for (let i = 0; i < 60 && !pass3; i++) {
+      pass3 = requests().map(reviewOf).find((rv) => rv?.includes('Any update on that?'))
+      if (!pass3) await sleep(500)
+    }
+    check('3: the next pass reviewed only the messages since the previous pass', !!pass3 && !pass3.includes('Today I am refactoring') && !pass3.includes('REMEMBER: preferred-shell'))
 
     await sdk.stop()
 

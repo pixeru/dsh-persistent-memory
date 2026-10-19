@@ -5,7 +5,7 @@ import { tmpdir, homedir } from 'node:os'
 import path from 'node:path'
 
 import { sanitizeKey, shortHash, validateRoot, canonicalGitRoot, resolveMemoryDir, isWritableMemoryPath, isIndexPath, relativeToMemory } from '../lib/paths.js'
-import { truncateIndex, indexSizeNotice, stripInvisible, neutralizeTags, splitFrontmatter, stampMemoryContent, slugify, memoryHeader } from '../lib/text.js'
+import { truncateIndex, indexSizeNotice, formatSize, stripInvisible, neutralizeTags, splitFrontmatter, stampMemoryContent, slugify, memoryHeader } from '../lib/text.js'
 import { scanMemoryFiles, formatManifest, buildBackfillIndex, backfillIndex } from '../lib/scan.js'
 import { acquireLock, rollbackLock, lastConsolidatedAt } from '../lib/lock.js'
 import { memoryState, envFlag } from '../lib/gates.js'
@@ -83,14 +83,14 @@ test('index truncation keeps the head and explains the cut', () => {
   assert.equal(r.truncated, true)
   const body = r.content.split('\n\n> WARNING:')[0]
   assert.equal(body.split('\n').length, 200)
-  assert.match(r.content, /lines 201–250 \(50 of 250\) were left out, starting with "- \[m200\]/)
+  assert.match(r.content, /> WARNING: MEMORY\.md is 250 lines \(limit: 200\)\. Only part of it was loaded: 50 of 250 lines were cut off, starting at line 201 \("- \[m200\]/)
 
   const wide = Array.from({ length: 10 }, (_, i) => `${i}`.padEnd(3000, 'x')).join('\n')
   const w = truncateIndex(wide)
   const kept = w.content.split('\n\n> WARNING:')[0]
   assert.ok(kept.length <= 25000)
   assert.equal(kept.split('\n').length, 8)
-  assert.match(w.content, /over the 24\.4KB limit/)
+  assert.match(w.content, /29\.3KB \(limit: 24\.4KB\) — its entries are too long/)
 
   const ok = truncateIndex('  - [a](a.md) — x\n')
   assert.deepEqual([ok.truncated, ok.content], [false, '- [a](a.md) — x'])
@@ -100,13 +100,18 @@ test('index size notices at 80% and over the limit', () => {
   assert.equal(indexSizeNotice('- a\n'.repeat(100)), null)
   const near = indexSizeNotice('- a\n'.repeat(170))
   assert.equal(near.level, 'near')
-  assert.match(near.text, /170 lines, 85% of its 200-line load limit/)
+  // Only the dimension closest to its limit is reported, with one target (70% of it).
+  assert.match(near.text, /is 170 lines, approaching its 200-line load limit\. Compact it to under 140 lines now/)
+  assert.doesNotMatch(near.text, /%/)
   const over = indexSizeNotice('- a\n'.repeat(233))
   assert.equal(over.level, 'over')
-  assert.match(over.text, /233 lines, over its 200-line load limit/)
+  assert.match(over.text, /^Error: this write left the memory index at MEMORY\.md at 233 lines, over its 200-line load limit/)
+  assert.match(over.text, /under 140 lines now/)
   const charsNear = indexSizeNotice(`${'y'.repeat(150)}\n`.repeat(140))
   assert.equal(charsNear.level, 'near')
-  assert.match(charsNear.text, /KB, \d+% of its 24\.4KB load limit/)
+  assert.match(charsNear.text, /is 20\.6KB, approaching its 24\.4KB load limit\. Compact it to under 17\.1KB now/)
+  assert.equal(formatSize(4096), '4KB', 'no trailing .0')
+  assert.equal(formatSize(25000), '24.4KB')
 })
 
 test('sanitizing removes invisible characters and neutralizes frame tags', () => {
@@ -202,4 +207,13 @@ test('the enabled setting is read live, so the Settings switch applies without a
   const defaults = withDefaults(undefined)
   assert.equal(defaults.extraction.enabled, true)
   assert.equal(defaults.consolidation.enabled, true)
+
+  // The Memory consolidation switch is live too, and the other consolidation fields stay put.
+  let consolidating = true
+  const nested = withDefaults({ consolidation: { enabled: { get: () => consolidating }, minHours: 6 } })
+  assert.equal(nested.consolidation.enabled, true)
+  consolidating = false
+  assert.equal(nested.consolidation.enabled, false)
+  assert.equal(nested.consolidation.minHours, 6)
+  assert.equal(nested.consolidation.minSessions, 5)
 })

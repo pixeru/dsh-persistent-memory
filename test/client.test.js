@@ -76,16 +76,18 @@ test('Settings → General gets an Auto memory switch that saves the enabled fie
   const { exports } = loadClient()
   const writes = []
   let accept = true
-  const form = { set: async (field, value) => { writes.push([field, value]); return accept } }
+  const form = {
+    set: async (field, value) => { writes.push([field, value]); return accept },
+    mutate: async (ops) => { writes.push(JSON.parse(JSON.stringify(ops))); return accept },
+  }
   const { ctx, slots, locales, served } = fakeContext(form)
   exports.apply(ctx)
 
   // (Arrays from the sandbox have another realm's prototype, so compare copies.)
   assert.deepEqual(served.map((namespaces) => [...namespaces]), [['persistent-memory']], 'shown only while the Host serves the plugin settings')
-  const row = slots.find((s) => s.options.name === 'settings.general.item')
-  assert.ok(row, 'a General settings row is registered')
-  assert.equal(row.options.id, 'persistent-memory')
-  assert.equal(row.options.order, 40)
+  const rows = slots.filter((s) => s.options.name === 'settings.general.item')
+  assert.deepEqual(rows.map((r) => [r.options.id, r.options.order]), [['persistent-memory', 40], ['persistent-memory-consolidation', 41]])
+  const [row, consolidationRow] = rows
   const tables = locales.find((l) => l.key === row.options.locale).tables
   assert.equal(tables.en.title, 'Auto memory')
   assert.deepEqual(Object.keys(tables.zh).sort(), Object.keys(tables.en).sort())
@@ -120,6 +122,25 @@ test('Settings → General gets an Auto memory switch that saves the enabled fie
   await face.setEnabled(true)
   assert.deepEqual(writes, [['enabled', false], ['enabled', true]])
   assert.equal(face.hooks.mutation.getSnapshot().notice, 'failed')
+
+  // Memory consolidation: the nested field, editable only while auto memory is on.
+  const renderConsolidation = (snapshot) => consolidationRow.component({
+    useMemory: (select) => select(snapshot),
+    useMutation: (select) => select({ busy: false, notice: null, sequence: 0 }),
+    setConsolidation: (value) => flips.push(['consolidation', value]),
+    t: (key) => tables.en[key],
+  }).props.children[1]
+  const on = renderConsolidation({ status: 'ready', writable: true, value: { enabled: true, consolidation: { enabled: true } } })
+  assert.equal(on.props.label, 'Memory consolidation')
+  assert.equal(on.props.checked, true)
+  assert.equal(on.props.disabled, false)
+  on.props.onChange(false)
+  assert.deepEqual(flips.at(-1), ['consolidation', false])
+  const memoryOff = renderConsolidation({ status: 'ready', writable: true, value: { enabled: false, consolidation: { enabled: true } } })
+  assert.equal(memoryOff.props.disabled, true, 'nothing to consolidate while auto memory is off')
+  accept = true
+  await row.options.inject().setConsolidation(false)
+  assert.deepEqual(writes.at(-1), [{ op: 'set', path: ['consolidation', 'enabled'], value: false }])
 
   const toast = slots.find((s) => s.options.name === 'shell.overlay')
   const showToast = (state) => toast.component({ useMutation: (select) => select(state), dismiss: () => {}, t: (key) => tables.en[key] })

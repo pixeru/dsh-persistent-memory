@@ -83,7 +83,7 @@ function setPluginConfig(config) {
   writeFileSync(path.join(home, 'profiles', 'headless', 'cordis.patch.yml'), `${patch.join('\n')}\n`)
 }
 const OFF = { extraction: { enabled: false }, consolidation: { enabled: false } }
-const extractionRequests = (reqs) => reqs.filter((r) => userTexts(r).some((t) => t.includes('background memory-extraction helper')))
+const extractionRequests = (reqs) => reqs.filter((r) => userTexts(r).some((t) => t.includes('memory extraction helper')))
 
 async function task(text, opts) {
   const before = requests().length
@@ -115,7 +115,7 @@ async function main() {
     const a = await task('REMEMBER: favorite-color | The user\'s favorite color | The user\'s favorite color is teal.')
     check('A: headless turn completes', a.code === 0, a.code === 0 ? '' : a.stderr.slice(-1500))
     const first = a.newRequests.find((r) => r.path.endsWith('/messages'))
-    check('A: memory instructions are in the system prompt', !!first && systemOf(first).includes('# Memory') && systemOf(first).includes(memoryDir.replace(/[\\/]$/, '')), first ? '' : 'no model request seen')
+    check('A: memory instructions are in the system prompt', !!first && systemOf(first).includes('# Persistent memory') && systemOf(first).includes(memoryDir.replace(/[\\/]$/, '')), first ? '' : 'no model request seen')
     check('A: memory tools are offered to the model', !!first && ['memory_list', 'memory_read', 'memory_write', 'memory_edit', 'memory_delete'].every((t) => toolNames(first).includes(t)), first ? toolNames(first).join(', ') : '')
     const topic = path.join(memoryDir, 'favorite-color.md')
     const saved = existsSync(topic) ? readFileSync(topic, 'utf8') : ''
@@ -132,14 +132,15 @@ async function main() {
     // The DeepSeek adapter merges consecutive user messages into one wire message,
     // so the prompt and the injected index arrive as one text; check order within it.
     const merged = bReq ? userTexts(bReq).find((t) => t.includes('persistent memory index')) : undefined
-    const indexAt = merged ? merged.indexOf('<system-reminder>\nContents of') : -1
-    check('B: MEMORY.md is injected as a <system-reminder> context message', indexAt >= 0 && merged.slice(indexAt).includes('(favorite-color.md)'), merged ? merged.slice(Math.max(0, indexAt), indexAt + 200).replace(/\n/g, ' ⏎ ') : 'not found')
+    const indexAt = merged ? merged.indexOf('<system-reminder>\nThe user\'s persistent memory for this project') : -1
+    const indexBlock = indexAt >= 0 ? merged.slice(indexAt) : ''
+    check('B: MEMORY.md is injected as a <system-reminder> context message, framed like the workspace instructions', indexBlock.includes('Treat it like the workspace instructions') && indexBlock.includes('Contents of') && indexBlock.includes('(favorite-color.md)'), merged ? merged.slice(Math.max(0, indexAt), indexAt + 200).replace(/\n/g, ' ⏎ ') : 'not found')
     check('B: the index follows the user prompt in history', indexAt > 0 && merged.indexOf('What do you remember') >= 0 && merged.indexOf('What do you remember') < indexAt)
     const extractReq = extractionRequests(b.newRequests)[0]
     check('B: with default settings a background extractor started automatically', !!extractReq)
     check('B: the extractor saw the memory manifest', !!extractReq && userTexts(extractReq).some((t) => t.includes('favorite-color.md')))
     check('B: the extractor saw the turn it extracts from', !!extractReq && userTexts(extractReq).some((t) => t.includes('User: What do you remember about me?')))
-    check('B: plugin-injected context (the memory index) is left out of the excerpt', !!extractReq && !userTexts(extractReq).some((t) => t.includes('## Recent conversation') && t.split('## Recent conversation')[1].includes('persistent memory index')))
+    check('B: plugin-injected context (the memory index) is left out of the excerpt', !!extractReq && !userTexts(extractReq).some((t) => t.includes('messages to review (oldest first)') && t.split('messages to review (oldest first)')[1].includes('persistent memory index')))
     check('B: a memory was saved automatically, without being asked', existsSync(path.join(memoryDir, 'extracted-note.md')))
 
     // C — cadence: with everyNTurns 2 the first eligible turn of a session is skipped.
@@ -155,7 +156,7 @@ async function main() {
     const selector = d.newRequests.find((r) => systemOf(r).startsWith('You choose which saved memory files'))
     check('D: a selection request listed the memory manifest', !!selector && textOf(selector.body.messages?.[0]?.content).includes('favorite-color.md'))
     const dMain = d.newRequests.find((r) => toolNames(r).includes('memory_write'))
-    const recalled = dMain ? userTexts(dMain).find((t) => t.includes('Memories retrieved because they may be relevant')) : undefined
+    const recalled = dMain ? userTexts(dMain).find((t) => t.includes('Retrieved because it may be relevant')) : undefined
     check('D: the selected memory content was injected', !!recalled && recalled.includes('favorite color is teal'), recalled ? recalled.slice(0, 160).replace(/\n/g, ' ⏎ ') : 'not found')
     check('D: the index is not injected in recall mode', !!dMain && !userTexts(dMain).some((t) => t.includes('persistent memory index')))
 
@@ -181,7 +182,7 @@ async function main() {
     const e = await task('Hello there, this is a quick check.', { env: { DSH_DISABLE_PERSISTENT_MEMORY: '1' } })
     check('E: headless turn completes', e.code === 0, e.code === 0 ? '' : e.stderr.slice(-1500))
     const eReq = e.newRequests.find((r) => r.path.endsWith('/messages'))
-    check('E: no memory section, tools or index when disabled', !!eReq && !systemOf(eReq).includes('# Memory') && !toolNames(eReq).includes('memory_write') && !userTexts(eReq).some((t) => t.includes('persistent memory index')))
+    check('E: no memory section, tools or index when disabled', !!eReq && !systemOf(eReq).includes('# Persistent memory') && !toolNames(eReq).includes('memory_write') && !userTexts(eReq).some((t) => t.includes('persistent memory index')))
     check('E: no automatic extraction when disabled', extractionRequests(e.newRequests).length === 0)
   } finally {
     mock.kill()

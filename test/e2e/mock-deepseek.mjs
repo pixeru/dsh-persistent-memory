@@ -99,7 +99,7 @@ function decide(body) {
     }
     return { blocks: [{ type: 'text', text: 'Done.' }], stop: 'end_turn' }
   }
-  if (userText.includes('background memory-extraction helper') && tools.has('memory_write')) {
+  if (userText.includes('memory extraction helper') && tools.has('memory_write')) {
     return {
       blocks: [{ type: 'tool_use', name: 'memory_write', input: { file_path: 'extracted-note.md', content: '---\nname: extracted-note\ndescription: Saved by the background extraction helper\nmetadata:\n  type: project\n---\n\nThe user tested background extraction.\n' } }],
       stop: 'tool_use',
