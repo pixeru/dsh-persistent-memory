@@ -13,6 +13,9 @@
 //      through memory_edit/memory_write as needed.
 //   4. Background extraction prompt → call memory_write for "extracted-note.md".
 //   5. Anything else → reply "OK".
+// On top of these: the first reply to a last user text that contains "BIGUSAGE: <text>" reports an
+// enormous input-token count, as a model does when its context window is nearly full, so the
+// harness condenses the conversation before the next request. Every other reply reports 100.
 //
 // Usage: node mock-deepseek.mjs <port> <logFile>
 
@@ -21,6 +24,7 @@ import { appendFileSync } from 'node:fs'
 
 const [, , portArg = '18765', logFile = 'mock-requests.jsonl'] = process.argv
 let counter = 0
+const spiked = new Set()
 
 function textOfContent(content) {
   if (typeof content === 'string') return content
@@ -38,8 +42,8 @@ function sse(res, events) {
   res.end()
 }
 
-function reply(res, model, blocks, stop) {
-  const events = [{ type: 'message_start', message: { id: `msg_${++counter}`, type: 'message', role: 'assistant', model, content: [], stop_reason: null, usage: { input_tokens: 100, output_tokens: 0 } } }]
+function reply(res, model, blocks, stop, inputTokens = 100) {
+  const events = [{ type: 'message_start', message: { id: `msg_${++counter}`, type: 'message', role: 'assistant', model, content: [], stop_reason: null, usage: { input_tokens: inputTokens, output_tokens: 0 } } }]
   blocks.forEach((block, index) => {
     if (block.type === 'text') {
       events.push({ type: 'content_block_start', index, content_block: { type: 'text', text: '' } })
@@ -143,8 +147,11 @@ const server = http.createServer((req, res) => {
         res.end('{}')
         return
       }
+      const big = /BIGUSAGE: ([^\n]+)/.exec(textOfContent(lastUser(body.messages ?? [])?.content))
+      const spike = big !== null && !spiked.has(big[1])
+      if (spike) spiked.add(big[1])
       const { blocks, stop } = decide(body)
-      reply(res, body.model ?? 'deepseek-flash', blocks, stop)
+      reply(res, body.model ?? 'deepseek-flash', blocks, stop, spike ? 50_000_000 : 100)
     } catch (error) {
       res.writeHead(500, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: String(error?.message ?? error) } }))

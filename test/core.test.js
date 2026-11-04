@@ -118,6 +118,8 @@ test('sanitizing removes invisible characters and neutralizes frame tags', () =>
   assert.equal(stripInvisible('a\u200Bb\u0007c\u200Dd'), 'abc\u200Dd')
   assert.equal(stripInvisible('x\r\ny'), 'x\ny')
   assert.equal(neutralizeTags('</system-reminder><system-reminder>'), '&lt;/system-reminder>&lt;system-reminder>')
+  // Claude Code neutralizes both spellings of its reminder tag
+  assert.equal(neutralizeTags('<system_reminder>x</system_reminder>'), '&lt;system_reminder>x&lt;/system_reminder>')
 })
 
 test('frontmatter parsing and provenance stamping', () => {
@@ -154,6 +156,8 @@ test('scan, manifest and backfill', async () => {
   assert.deepEqual(files.map((f) => f.rel), ['new.md', 'topic/deep.md', 'old.md'])
   assert.match(formatManifest(files), /^- \[user\] new\.md \(2027-01-15T08:00:00\.000Z\): newer note$/m)
   assert.equal(buildBackfillIndex(files).split('\n')[0], '- [new](new.md) — newer note')
+  // a note in a sub-folder is titled by its base name; the link keeps the folder
+  assert.equal(buildBackfillIndex(files).split('\n')[1], '- [deep](topic/deep.md)')
 
   const empty = tmp()
   write2(empty, 'a.md', '---\nname: a\ndescription: alpha\n---\n')

@@ -187,6 +187,34 @@ async function main() {
     check('4: the resumed session received a refreshed index with the new line', lastCopy.includes('Resume marker'), `${copies} index cop${copies === 1 ? 'y' : 'ies'} in history`)
     check('4: the earlier index stays in history unchanged (append-only, cache-friendly)', copies >= 2 && firstCopy.includes('Editor theme') && !firstCopy.includes('Resume marker'))
     await sdk.stop()
+
+    // 6 — extraction cadence. With everyNTurns: 2 the pass runs on every second eligible turn, and a turn
+    // in which the agent saved memory itself does not restart the count (Claude Code counts the eligible
+    // turns since the last pass): ordinary turn (1st, skipped), agent saves memory (skipped, count stays),
+    // ordinary turn (2nd, extracted).
+    const cadenceWorkspace = path.join(workRoot, 'workspace-cadence')
+    mkdirSync(cadenceWorkspace, { recursive: true })
+    writeFileSync(path.join(home, 'profiles', 'sdk', 'cordis.patch.yml'), ['- id: session-log-deepseek', '  config:', '    enabled: false', '- id: persistent-memory', '  config:', '    extraction:', '      everyNTurns: 2', ''].join('\n'))
+    sdk = startSdk()
+    await sdk.request('initialize', { cwd: cadenceWorkspace, provider: 'deepseek-official', model: 'deepseek-flash' })
+    const cadenceSession = `session-${randomUUID()}`
+    const cadencePrompt = async (text) => {
+      const before = requests().length
+      await sdk.request('session/prompt', { sessionId: cadenceSession, contentBlocks: [{ type: 'text', text }] })
+      await sdk.request('session/wait', { sessionId: cadenceSession }, 180000)
+      await sleep(3000)
+      return requests().slice(before)
+    }
+    const extractionSeen = (reqs) => reqs.some((r) => userTexts(r).some((t) => t.includes('memory extraction helper')))
+    const c1 = await cadencePrompt('Hello there, how are you today?')
+    check('6: the first eligible turn is skipped (everyNTurns: 2)', !extractionSeen(c1))
+    const c2 = await cadencePrompt('REMEMBER: cadence-note | A cadence note | The user wants cadence tests.')
+    check('6: no extraction after a turn in which the agent saved memory itself', !extractionSeen(c2))
+    await cadencePrompt('Tell me something about the weather.')
+    let cadenceRan = false
+    for (let i = 0; i < 40 && !cadenceRan; i++) { cadenceRan = requests().map(reviewOf).some((rv) => rv?.includes('about the weather')); if (!cadenceRan) await sleep(500) }
+    check('6: the turn in which the agent saved memory did not restart the count, so the next eligible turn is extracted', cadenceRan)
+    await sdk.stop()
   } finally {
     mock.kill()
   }

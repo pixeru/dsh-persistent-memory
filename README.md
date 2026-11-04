@@ -106,7 +106,7 @@ Later writes only refresh `modified`.
 `MEMORY.md` holds one line per note, such as `- [Preferred shell](preferred-shell.md) — PowerShell`.
 
 **When it is loaded.** At the start of every session it is added to the conversation as a context message. It is loaded again when:
-- compaction has hidden the earlier copy;
+- the conversation was compacted and no copy is left in it, including when the session began without an index (the agent may have written one since);
 - the session resumes and the file changed in the meantime;
 - the session moves to another project.
 
@@ -254,6 +254,7 @@ Everything works out of the box, and auto memory itself is switched in **Setting
 npm test                              # unit tests (Node 24)
 node test/e2e/run-e2e.mjs <workdir>   # one-shot runs inside a real headless DeepSeek Harness
 node test/e2e/run-sdk-e2e.mjs <workdir>   # multi-turn runs in a long-lived SDK runtime
+node test/e2e/run-compaction-e2e.mjs <workdir>   # the index after the conversation is compacted
 ```
 
 The end-to-end tests install the plugin into a throwaway DeepSeek Harness home and answer model requests with `test/e2e/mock-deepseek.mjs`, a local stand-in for the DeepSeek API. They use no credentials, send nothing over the network, and never touch your real profile. On Windows, pass a short work folder (for example `C:\Users\<you>\AppData\Local\Temp\dshpm`), because package installs fail on paths longer than 260 characters.
